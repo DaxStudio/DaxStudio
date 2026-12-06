@@ -110,6 +110,8 @@ namespace DaxStudio.UI.ViewModels
         public long DataSize => _table.ColumnsDataSize;
         public long DictionarySize => _table.ColumnsDictionarySize;
         public long HierarchiesSize => _table.ColumnsHierarchiesSize;
+        public long? StringIndexSize => _table.ColumnsStringIndexSize;
+        public long? FullTextIndexSize => _table.ColumnsFullTextIndexSize;
         public long ColumnCardinality => _table.RowsCount;
 
         public long RelationshipSize => _table.RelationshipsSize;
@@ -167,6 +169,10 @@ namespace DaxStudio.UI.ViewModels
                     return UserHierarchiesSize.CompareTo(objTable.UserHierarchiesSize) * SortDirection;
                 case "RelationshipSize":
                     return RelationshipSize.CompareTo(objTable.RelationshipSize) * SortDirection;
+                case "StringIndexSize":
+                    return Nullable.Compare(StringIndexSize, objTable.StringIndexSize) * SortDirection;
+                case "FullTextIndexSize":
+                    return Nullable.Compare(FullTextIndexSize, objTable.FullTextIndexSize) * SortDirection;
                 case "RowsCount":
                     return RowsCount.CompareTo(objTable.RowsCount) * SortDirection;
                 case "MissingKeys":

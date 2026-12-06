@@ -256,6 +256,8 @@
 
                                                                 <TextBlock Text="{Binding Name.UserHierarchiesSize,StringFormat=N0}" Style="{StaticResource NumBlockBoldStyle}" Width="{Binding ActualWidth, ElementName=colUserHierarchies}"/>
                                                                 <TextBlock Text="{Binding Name.RelationshipSize,StringFormat=N0}" Style="{StaticResource NumBlockBoldStyle}" Width="{Binding ActualWidth, ElementName=colRelationships}" />
+                                                                <TextBlock Text="{Binding Name.StringIndexSize,StringFormat=N0}" Style="{StaticResource NumBlockBoldStyle}" Width="{Binding ActualWidth, ElementName=colStringIndex}" />
+                                                                <TextBlock Text="{Binding Name.FullTextIndexSize,StringFormat=N0}" Style="{StaticResource NumBlockBoldStyle}" Width="{Binding ActualWidth, ElementName=colFullTextIndex}" />
                                                                 <TextBlock Text="" Style="{StaticResource NumBlockBoldStyle}"  Width="{Binding ActualWidth, ElementName=colPercentageTable}" />
                                                                 <TextBlock Text="{Binding Name.PercentageDatabase,StringFormat=P2}" Style="{StaticResource NumBlockBoldStyle}"  Width="{Binding ActualWidth, ElementName=colPercentageDB}" />
 
@@ -489,6 +491,30 @@
                                     </Style>
                                 </DataGridTemplateColumn.HeaderStyle>
                             </DataGridTemplateColumn>
+
+                            <DataGridTextColumn Binding="{Binding StringIndexSize, StringFormat=N0}"
+                                                x:Name="colStringIndex"
+                                                Header="S-Index"
+                                                SortMemberPath="StringIndexSize"
+                                                ElementStyle="{StaticResource NumTextBlockStyle}" Width="80">
+                                <DataGridTextColumn.HeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource RightHeader}">
+                                        <Setter Property="Tag" Value="{Binding DataContext.Tooltips.StringIndexSize, Mode=OneTime, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                    </Style>
+                                </DataGridTextColumn.HeaderStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTextColumn Binding="{Binding FullTextIndexSize, StringFormat=N0}"
+                                                x:Name="colFullTextIndex"
+                                                Header="FT-Index"
+                                                SortMemberPath="FullTextIndexSize"
+                                                ElementStyle="{StaticResource NumTextBlockStyle}" Width="80">
+                                <DataGridTextColumn.HeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource RightHeader}">
+                                        <Setter Property="Tag" Value="{Binding DataContext.Tooltips.FullTextIndexSize, Mode=OneTime, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                    </Style>
+                                </DataGridTextColumn.HeaderStyle>
+                            </DataGridTextColumn>
 
                             <DataGridTextColumn Binding="{Binding PercentageTable, StringFormat=P}"
                                                 x:Name="colPercentageTable" 
@@ -771,6 +797,28 @@
                                 <DataGridTextColumn.HeaderStyle>
                                     <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource RightHeader}">
                                         <Setter Property="Tag" Value="{Binding DataContext.Tooltips.HierarchySize, Mode=OneTime,RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                    </Style>
+                                </DataGridTextColumn.HeaderStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTextColumn Binding="{Binding StringIndexSize, StringFormat=N0}"
+                                                Header="S-Index"
+                                                SortMemberPath="StringIndexSize"
+                                                ElementStyle="{StaticResource NumTextBlockStyle}">
+                                <DataGridTextColumn.HeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource RightHeader}">
+                                        <Setter Property="Tag" Value="{Binding DataContext.Tooltips.StringIndexSize, Mode=OneTime,RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                    </Style>
+                                </DataGridTextColumn.HeaderStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTextColumn Binding="{Binding FullTextIndexSize, StringFormat=N0}"
+                                                Header="FT-Index"
+                                                SortMemberPath="FullTextIndexSize"
+                                                ElementStyle="{StaticResource NumTextBlockStyle}">
+                                <DataGridTextColumn.HeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource RightHeader}">
+                                        <Setter Property="Tag" Value="{Binding DataContext.Tooltips.FullTextIndexSize, Mode=OneTime,RelativeSource={RelativeSource AncestorType=UserControl}}"/>
                                     </Style>
                                 </DataGridTextColumn.HeaderStyle>
                             </DataGridTextColumn>

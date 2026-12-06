@@ -18,10 +18,10 @@
     <PackageVersion Include="Castle.Core" Version="5.2.1" />
     <PackageVersion Include="CrashReporter.NET.Official" Version="1.6.0" />
     <PackageVersion Include="CsvHelper" Version="33.1.0" />
-    <PackageVersion Include="Dax.Model.Extractor" Version="1.12.1" />
-    <PackageVersion Include="Dax.ViewModel" Version="1.12.1" />
-    <PackageVersion Include="Dax.ViewVpaExport" Version="1.12.1" />
-    <PackageVersion Include="Dax.Vpax" Version="1.12.1" />
+    <PackageVersion Include="Dax.Model.Extractor" Version="1.13.0" />
+    <PackageVersion Include="Dax.ViewModel" Version="1.13.0" />
+    <PackageVersion Include="Dax.ViewVpaExport" Version="1.13.0" />
+    <PackageVersion Include="Dax.Vpax" Version="1.13.0" />
     <PackageVersion Include="Dax.Vpax.Obfuscator" Version="1.2.1" />
     <PackageVersion Include="DaxStudio.Controls" Version="0.1.13" />
     <PackageVersion Include="Dirkster.AvalonDock" Version="4.74.1" />

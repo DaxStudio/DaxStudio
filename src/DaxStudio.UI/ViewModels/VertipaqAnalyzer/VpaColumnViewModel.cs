@@ -36,6 +36,8 @@ namespace DaxStudio.UI.ViewModels
         public long DataSize => _col.DataSize;
         public long DictionarySize => _col.DictionarySize;
         public long HierarchiesSize => _col.HierarchiesSize;
+        public long? StringIndexSize => _col.StringIndexSize;
+        public long? FullTextIndexSize => _col.FullTextIndexSize;
         public long TotalSize => _col.TotalSize;
         public double PercentageDatabase => _col.PercentageDatabase;
         public double PercentageTable => _col.PercentageTable;

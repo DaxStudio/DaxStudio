@@ -375,6 +375,8 @@ namespace DaxStudio.UI.ViewModels
             public string RIViolations => "Indicates the number of Referential Integrity (RI) Violations. Which are relationships where there are values on the 'many' side of a relationship that do not exist on the '1' side";
             public string UserHierarchySize => "The size of user hierarchy structures in bytes";
             public string RelationshipSize => "The size taken up by relationship structures in bytes";
+            public string StringIndexSize => "The size of the string index structures in bytes";
+            public string FullTextIndexSize => "The size of the full-text index structures in bytes";
             public string PercentOfTable => "The space taken up by a column as a percentage of the parent table";
             public string PercentOfDatabase => "The space taken up by a table or column as a percentage of the total size of the database";
             public string TableSegments => "The total number of segments in the table or column";
