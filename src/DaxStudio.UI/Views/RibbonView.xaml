@@ -37,7 +37,8 @@
             <DataTemplate x:Key="ResultsTargetTemplate">
             <Border 
                 BorderThickness="4"
-                BorderBrush="Transparent">
+                BorderBrush="Transparent"
+                Background="Transparent">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
