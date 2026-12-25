@@ -747,7 +747,7 @@ namespace DaxStudio.Core.Options
         }
 
         [Category("Timeouts")]
-        [DisplayName("DaxFormatter Request timeout (sec)")]
+        [DisplayName("DAX Formatter Request timeout (sec)")]
         [DataMember, DefaultValue(10)]
         [MinValue(0)]
         [MaxValue(999)]
@@ -1988,7 +1988,7 @@ namespace DaxStudio.Core.Options
         [Category("Results")]
         [Subcategory("Excel File")]
         [DisplayName("Use Zip64")]
-        [Description("This option will allow for very creating files larger than 4Gb, but may not be readable by all client applications")]
+        [Description("This option allows creating files larger than 4 GiB, but they may not be readable by all client applications")]
         [DataMember, DefaultValue(false)]
         public bool XlsxUseZip64Compression
         {

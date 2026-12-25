@@ -49,6 +49,7 @@ namespace DaxStudio.UI.ViewModels
                 }
             }
         }
+        public string TotalSizeTooltip => TotalSize.ToString("N0") + " bytes";
         public string DataSource { get; }
         public string ModelName { get; }
         public DateTime LastDataRefresh { get; }
