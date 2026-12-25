@@ -74,7 +74,7 @@
         <Label Grid.Row="3" Grid.Column="1" Margin="0 8 8 8" VerticalAlignment="Center">Statistics column batch size</Label>
 
         <StackPanel Orientation="Horizontal" Grid.Row="4" Grid.ColumnSpan="2" HorizontalAlignment="Right">
-            <Button x:Name="Ok" Content="Ok" Margin="8" IsDefault="True" MinWidth="60"  Style="{DynamicResource AccentButtonStyle}"/>
+            <Button x:Name="Ok" Content="OK" Margin="8" IsDefault="True" MinWidth="60"  Style="{DynamicResource AccentButtonStyle}"/>
             <Button x:Name="Close" Content="Cancel" Margin="8" IsCancel="True"/>
         </StackPanel>
 
