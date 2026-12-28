@@ -13,6 +13,7 @@ using DaxStudio.UI.Interfaces;
 using Serilog;
 using DaxStudio.UI.Utils;
 using ADOTabular.Interfaces;
+using DaxStudio.Core.Utils;
 using System.Collections.ObjectModel;
 
 namespace DaxStudio.UI.Model
@@ -348,6 +349,7 @@ namespace DaxStudio.UI.Model
         public override bool IsVisible => _table.IsVisible;
         public bool IsDateTable => _table.IsDateTable;
         public bool SupportsRiMonitor => !_table.HasDirectQueryPartitions;
+        public bool HasRelationshipsToMonitor => RiMonitorGenerator.CanMonitor(_table);
         public bool ShowDescription { get { return !string.IsNullOrEmpty(Description); } }
         public override bool IsCriteriaMatched(string criteria)
         {

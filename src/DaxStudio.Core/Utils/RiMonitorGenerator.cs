@@ -56,6 +56,12 @@ namespace DaxStudio.Core.Utils
             return string.Join("\r\n", lines) + "\r\n";
         }
 
+        /// <summary>
+        /// True when at least one relationship that starts from the table can be monitored.
+        /// </summary>
+        public static bool CanMonitor(ADOTabularTable table) =>
+            table.Relationships.Any(r => IsUserRelationship(r) && SkipReason(r) == null);
+
         private static string MissingKeys(string variable, ADOTabularRelationship relationship)
         {
             var from = ColumnName(relationship.FromTable, relationship.FromColumn);

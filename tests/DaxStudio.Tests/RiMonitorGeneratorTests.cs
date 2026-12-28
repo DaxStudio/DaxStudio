@@ -151,6 +151,24 @@ namespace DaxStudio.Tests
         }
 
         [TestMethod]
+        public void CanMonitorOnlyTablesWithSupportedRelationships()
+        {
+            var fact = Table("Fact");
+            var bridge = Table("Bridge");
+            var directQueryFact = Table("DirectQueryFact");
+            var dim = Table("Dim");
+            directQueryFact.HasDirectQueryPartitions = true;
+            Relate(fact, "Key", dim, "Id");
+            Relate(bridge, "Group", dim, "Group", "*");
+            Relate(directQueryFact, "Key", dim, "Id");
+
+            Assert.IsTrue(RiMonitorGenerator.CanMonitor(fact));
+            Assert.IsFalse(RiMonitorGenerator.CanMonitor(bridge));
+            Assert.IsFalse(RiMonitorGenerator.CanMonitor(directQueryFact));
+            Assert.IsFalse(RiMonitorGenerator.CanMonitor(dim));
+        }
+
+        [TestMethod]
         public void NothingToMonitorReturnsNull()
         {
             var fact = Table("Fact");
