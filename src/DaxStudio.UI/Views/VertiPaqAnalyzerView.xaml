@@ -79,7 +79,15 @@
             <controls:BindingProxy x:Key="Proxy" Data="{Binding}" />
             
             <ContextMenu x:Key="RiViolationsMenu">
-                <MenuItem Header="Generate Query for all RI Violations"
+                <MenuItem Command="Copy">
+                    <MenuItem.Icon>
+                        <Image Source="{DynamicResource copyDrawingImage}"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator/>
+                <MenuItem Command="SelectAll"/>
+                <Separator/>
+                <MenuItem Header="Generate Query for all RI Violations in this Relationship"
                           cal:Action.TargetWithoutContext="{Binding Source={StaticResource Proxy}, Path=Data}"
                           cal:Message.Attach="GenerateRIVioationQuery($dataContext)"
                           />
@@ -88,6 +96,14 @@
             <!-- The group header's DataContext is a CollectionViewGroup whose Name is the VpaTableViewModel -->
             <ContextMenu x:Key="TableRiViolationsMenu"
                          DataContext="{Binding PlacementTarget.DataContext.Name, RelativeSource={RelativeSource Self}}">
+                <MenuItem Command="Copy">
+                    <MenuItem.Icon>
+                        <Image Source="{DynamicResource copyDrawingImage}"/>
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator/>
+                <MenuItem Command="SelectAll"/>
+                <Separator/>
                 <MenuItem Header="Generate Query for all RI Violations in this Table"
                           cal:Action.TargetWithoutContext="{Binding Source={StaticResource Proxy}, Path=Data}"
                           cal:Message.Attach="GenerateTableRIViolationQuery($dataContext)"
@@ -106,7 +122,7 @@
                 </Style.Triggers>
             </Style>
 
-            <Style x:Key="RiViolationStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource TextBlockStyle}">
+            <Style x:Key="RiViolationRowStyle" TargetType="{x:Type DataGridRow}" BasedOn="{StaticResource DefaultDataGridRowStyle}">
                 <Setter Property="ContextMenu"
                         Value="{StaticResource RiViolationsMenu}"/>
                 <Style.Triggers>
@@ -967,6 +983,7 @@
                           CanUserReorderColumns="False"
                           CanUserAddRows="False"
                           IsReadOnly="True"
+                          RowStyle="{StaticResource RiViolationRowStyle}"
                           cal:Message.Attach="[Event Sorting] = [Action OnRelationshipSorting($eventArgs)]">
                         <DataGrid.ContextMenu>
                             <ContextMenu>
@@ -1113,7 +1130,7 @@
                             <DataGridTextColumn Binding="{Binding SampleReferentialIntegrityViolations}" 
                                                 x:Name="colSampleViolations" 
                                                 Header="Sample Violations"
-                                                ElementStyle="{StaticResource RiViolationStyle}">
+                                                ElementStyle="{StaticResource TextBlockStyle}">
                                 <DataGridTextColumn.HeaderStyle>
                                     <Style TargetType="DataGridColumnHeader"  BasedOn="{StaticResource LeftHeader}">
                                         <Setter Property="Tag" Value="{Binding DataContext.Tooltips.SampleViolations, Mode=OneTime,RelativeSource={RelativeSource AncestorType=UserControl}}"/>
