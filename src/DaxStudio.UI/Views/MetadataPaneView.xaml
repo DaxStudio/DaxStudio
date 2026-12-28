@@ -555,6 +555,12 @@
                                                 <MenuItem Header="Define Filter Dump Measure (All tables)"
                                                     cal:Message.Attach="[Event Click] = [Action DefineFilterDumpMeasureAllTables($dataContext)]">
                                                 </MenuItem>
+                                                <MenuItem Header="Define RI Monitor Table"
+                                                    cal:Message.Attach="[Event Click] = [Action DefineRiMonitorTableOneTable($dataContext)]">
+                                                </MenuItem>
+                                                <MenuItem Header="Define RI Monitor Table (All tables)"
+                                                    cal:Message.Attach="[Event Click] = [Action DefineRiMonitorTableAllTables($dataContext)]">
+                                                </MenuItem>
                                                 <MenuItem Header="Define All Measures"
                                                         cal:Message.Attach="[Event Click] = [Action DefineAllMeasuresOneTable($dataContext)]">
                                                 </MenuItem>

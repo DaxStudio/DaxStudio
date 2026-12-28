@@ -11,6 +11,7 @@ using DaxStudio.Common.Enums;
 using DaxStudio.Core.Events;
 using DaxStudio.Core.Extensions;
 using DaxStudio.Core.Model;
+using DaxStudio.Core.Utils;
 using DaxStudio.Interfaces;
 //using Microsoft.AspNet.SignalR.Client;
 using Polly;
@@ -1129,6 +1130,12 @@ namespace DaxStudio.Core.Connections
             }
 
             return measureExpression;
+        }
+
+        public string DefineRiMonitorTableQuery(string tableCaption, bool allTables)
+        {
+            var model = _dmvConnection.Database.Models.BaseModel;
+            return RiMonitorGenerator.Generate(model.Tables.Where(t => allTables || t.Caption == tableCaption));
         }
 
         public string ExpandDependentMeasure(string measureName, bool ignoreNonUniqueMeasureNames)

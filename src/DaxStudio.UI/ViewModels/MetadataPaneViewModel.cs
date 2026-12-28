@@ -866,6 +866,37 @@ namespace DaxStudio.UI.ViewModels
             DefineFilterDumpMeasure(item, false);
         }
 
+        public void DefineRiMonitorTableAllTables(TreeViewTable item)
+        {
+            DefineRiMonitorTable(item, true);
+        }
+        public void DefineRiMonitorTableOneTable(TreeViewTable item)
+        {
+            DefineRiMonitorTable(item, false);
+        }
+
+        public void DefineRiMonitorTable(TreeViewTable item, bool allTables)
+        {
+            if (item == null) return;
+
+            try
+            {
+                var query = _metadataProvider.DefineRiMonitorTableQuery(item.Caption, allTables);
+                if (string.IsNullOrEmpty(query))
+                {
+                    var scope = allTables ? "in this model" : $"starting from table '{item.Caption}'";
+                    EventAggregator.PublishAsync(new OutputMessage(MessageType.Warning, $"There are no relationships to monitor {scope}. Many-to-many relationships are not supported."));
+                    return;
+                }
+                EventAggregator.PublishAsync(new SendTextToEditor(query));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, Common.Constants.LogMessageTemplate, nameof(MetadataPaneViewModel), nameof(DefineRiMonitorTable), ex.Message);
+                EventAggregator.PublishAsync(new OutputMessage(MessageType.Error, $"Error defining RI monitor table: {ex.Message}"));
+            }
+        }
+
         public void DefineFilterDumpMeasure(TreeViewTable item, bool allTables)
         {
             if (item == null) return;
