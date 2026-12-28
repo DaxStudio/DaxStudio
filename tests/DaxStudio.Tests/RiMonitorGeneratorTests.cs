@@ -57,6 +57,7 @@ namespace DaxStudio.Tests
             var dax = Generate(fact);
 
             Assert.AreEqual(oneRelationship + 2, dax.Split('\n').Length);
+            StringAssert.Contains(dax, "// Sample stores real key values and does not inherit RLS.");
             StringAssert.Contains(dax, "VAR _K1 = CALCULATETABLE ( DISTINCT ( Fact[Key] ), ISBLANK ( Dim1[Id] ), USERELATIONSHIP ( Fact[Key], Dim1[Id] ) )");
             StringAssert.Contains(dax, "( \"Fact[Key]\", \"Dim2[Id]\", COUNTX ( _K2, 1 ) + 0, CONCATENATEX ( TOPN ( _SampleSize, _K2 ), COALESCE ( Fact[Key], \"(Blank)\" ), \", \" ) )");
         }

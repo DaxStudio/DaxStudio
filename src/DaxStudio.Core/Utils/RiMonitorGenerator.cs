@@ -30,7 +30,8 @@ namespace DaxStudio.Core.Utils
             var lines = new List<string>
             {
                 "// RI monitor: run it to preview, then create a calculated table with the code below EVALUATE.",
-                "// Generate it again after changing relationships. Do not relate this table to others or sum Missing Keys."
+                "// Generate it again after changing relationships. Do not relate this table to others or sum Missing Keys.",
+                "// Sample stores real key values and does not inherit RLS. Hide or remove it if the keys are sensitive."
             };
             if (monitored.Any(r => r.FromTable.HasDirectLakePartitions || r.ToTable.HasDirectLakePartitions))
             {
