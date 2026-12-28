@@ -1135,7 +1135,41 @@ namespace DaxStudio.Core.Connections
         public string DefineRiMonitorTableQuery(string tableCaption, bool allTables)
         {
             var model = _dmvConnection.Database.Models.BaseModel;
-            return RiMonitorGenerator.Generate(model.Tables.Where(t => allTables || t.Caption == tableCaption));
+            var tables = model.Tables.Where(t => allTables || t.Caption == tableCaption).ToList();
+
+            // Only one-to-one relationships need the direction, so the DMVs are not queried for the others
+            var hasMirrors = tables.SelectMany(t => t.Relationships).Any(RiMonitorGenerator.HasMirror);
+            var directions = hasMirrors ? GetRelationshipDirections() : null;
+            if (directions == null) return RiMonitorGenerator.Generate(tables);
+
+            return RiMonitorGenerator.Generate(tables, r => RiMonitorGenerator.HasMirror(r)
+                && !directions.Contains((r.FromTable.Name, r.FromColumn, r.ToTable.Name, r.ToColumn))
+                && directions.Contains((r.ToTable.Name, r.ToColumn, r.FromTable.Name, r.FromColumn)));
+        }
+
+        /// <summary>
+        /// Reads the From and To columns of each relationship as defined in the model. Returns null
+        /// when the DMVs are not available, for example without admin permissions.
+        /// </summary>
+        private HashSet<(string FromTable, string FromColumn, string ToTable, string ToColumn)> GetRelationshipDirections()
+        {
+            try
+            {
+                var tables = ExecuteMetadataDaxQueryDataTable("select [ID], [Name] from $SYSTEM.TMSCHEMA_TABLES").AsEnumerable()
+                    .ToDictionary(r => r["ID"].ToString(), r => r["Name"].ToString().CleanTableName());
+                var columns = ExecuteMetadataDaxQueryDataTable("select [ID], [ExplicitName], [InferredName] from $SYSTEM.TMSCHEMA_COLUMNS").AsEnumerable()
+                    .ToDictionary(r => r["ID"].ToString(), r => string.IsNullOrEmpty(r["ExplicitName"].ToString()) ? r["InferredName"].ToString() : r["ExplicitName"].ToString());
+                var relationships = ExecuteMetadataDaxQueryDataTable("select [FromTableID], [FromColumnID], [ToTableID], [ToColumnID] from $SYSTEM.TMSCHEMA_RELATIONSHIPS");
+
+                return new HashSet<(string, string, string, string)>(relationships.AsEnumerable().Select(r => (
+                    tables[r["FromTableID"].ToString()], columns[r["FromColumnID"].ToString()],
+                    tables[r["ToTableID"].ToString()], columns[r["ToColumnID"].ToString()])));
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, Common.Constants.LogMessageTemplate, nameof(ConnectionManager), nameof(GetRelationshipDirections), "Unable to read the relationship directions, one-to-one relationships will be monitored in both directions");
+                return null;
+            }
         }
 
         public string ExpandDependentMeasure(string measureName, bool ignoreNonUniqueMeasureNames)

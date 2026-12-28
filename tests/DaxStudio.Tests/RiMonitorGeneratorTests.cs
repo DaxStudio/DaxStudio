@@ -50,7 +50,7 @@ namespace DaxStudio.Tests
         private static string Normalize(string dax) => Regex.Replace(dax, @"\s+", " ");
 
         [TestMethod]
-        public void SingleRelationshipReturnsTableAndRelationshipRows()
+        public void SingleRelationshipReturnsOneRowWithoutUnion()
         {
             var fact = Table("Fact");
             Relate(fact, "Key", Table("Dim"), "Id");
@@ -58,38 +58,12 @@ namespace DaxStudio.Tests
             var dax = Normalize(Generate(fact));
 
             StringAssert.Contains(dax, "CALCULATETABLE ( DISTINCT ( Fact[Key] ), ISBLANK ( Dim[Id] ), USERELATIONSHIP ( Fact[Key], Dim[Id] ) )");
-            StringAssert.Contains(dax, "\"Level\", \"Table\", \"From\", \"Fact\", \"To\", \"\", \"Missing Keys\", COUNTROWS ( _Missing1 ) + 0, \"Invalid Rows\", _InvalidRows1 + 0");
-            StringAssert.Contains(dax, "\"Level\", \"Relationship\", \"From\", \"Fact[Key]\", \"To\", \"Dim[Id]\"");
+            StringAssert.Contains(dax, "\"From\", \"Fact[Key]\", \"To\", \"Dim[Id]\", \"Missing Keys\", COUNTROWS ( _Missing1 ) + 0, \"Sample\"");
+            Assert.IsFalse(dax.Contains("UNION"));
         }
 
         [TestMethod]
-        public void SharedColumnCountsMissingKeysOnce()
-        {
-            var fact = Table("Fact");
-            Relate(fact, "Key", Table("Dim1"), "Id");
-            Relate(fact, "Key", Table("Dim2"), "Id");
-
-            var dax = Normalize(Generate(fact));
-
-            StringAssert.Contains(dax, "\"Missing Keys\", COUNTROWS ( DISTINCT ( UNION ( _Missing1, _Missing2 ) ) ) + 0, \"Invalid Rows\", _TableInvalidRows1 + 0");
-            StringAssert.Contains(dax, "COUNTROWS ( Fact ) - CALCULATE ( COUNTROWS ( Fact ), NOT Fact[Key] IN _Missing1, NOT Fact[Key] IN _Missing2 )");
-        }
-
-        [TestMethod]
-        public void DifferentColumnsAddTheirMissingKeys()
-        {
-            var fact = Table("Fact");
-            Relate(fact, "Key", Table("Dim1"), "Id");
-            Relate(fact, "Date", Table("Dim2"), "Date");
-
-            var dax = Normalize(Generate(fact));
-
-            StringAssert.Contains(dax, "\"Missing Keys\", COUNTROWS ( _Missing1 ) + COUNTROWS ( _Missing2 ) + 0");
-            StringAssert.Contains(dax, "NOT Fact[Key] IN _Missing1, NOT Fact[Date] IN _Missing2");
-        }
-
-        [TestMethod]
-        public void SeveralTablesUseUniqueVariables()
+        public void SeveralRelationshipsUseUniqueVariables()
         {
             var fact1 = Table("Fact1");
             var fact2 = Table("Fact2");
@@ -101,7 +75,40 @@ namespace DaxStudio.Tests
 
             StringAssert.Contains(dax, "VAR _Missing1 = CALCULATETABLE ( DISTINCT ( Fact1[Key] )");
             StringAssert.Contains(dax, "VAR _Missing2 = CALCULATETABLE ( DISTINCT ( Fact2[Key] )");
-            StringAssert.Contains(dax, "VAR _InvalidRows2 = CALCULATE ( COUNTROWS ( Fact2 ), _Missing2 )");
+            StringAssert.Contains(dax, "UNION ( ROW (");
+        }
+
+        [TestMethod]
+        public void TableRowsAreNotCounted()
+        {
+            var fact = Table("Fact");
+            Relate(fact, "Key", Table("Dim"), "Id");
+
+            Assert.IsFalse(Generate(fact).Contains("COUNTROWS ( Fact )"));
+        }
+
+        [TestMethod]
+        public void TextKeysAreQuotedInTheSample()
+        {
+            var fact = Table("Fact");
+            Relate(fact, "Key", Table("Dim"), "Id");
+
+            StringAssert.Contains(Normalize(Generate(fact)), "ISTEXT ( Fact[Key] ), \"\"\"\" & SUBSTITUTE ( Fact[Key], \"\"\"\", \"\"\"\"\"\" ) & \"\"\"\"");
+        }
+
+        [TestMethod]
+        public void OneToOneIsMonitoredInTheModelDirection()
+        {
+            var from = Table("From");
+            var to = Table("To");
+            Relate(from, "Key", to, "Id");
+            Relate(to, "Id", from, "Key");
+
+            Assert.IsTrue(RiMonitorGenerator.HasMirror(from.Relationships[0]));
+            var dax = RiMonitorGenerator.Generate(new[] { from, to }, r => r.FromTable == to);
+
+            StringAssert.Contains(dax, $"DISTINCT ( {from.DaxName}[Key] )");
+            Assert.IsFalse(dax.Contains($"DISTINCT ( {to.DaxName}[Id] )"));
         }
 
         [TestMethod]

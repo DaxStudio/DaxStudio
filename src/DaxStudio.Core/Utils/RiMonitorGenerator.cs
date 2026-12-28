@@ -1,12 +1,14 @@
 using ADOTabular;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace DaxStudio.Core.Utils
 {
     /// <summary>
-    /// Generates the DAX of a calculated table that monitors referential integrity: one row per
-    /// relationship, plus one row per table where shared keys and rows are only counted once.
+    /// Generates the DAX of a calculated table that monitors referential integrity, with one row per
+    /// relationship. The count and the sample both come from the distinct missing keys, so the rows of
+    /// the table are never counted.
     /// </summary>
     public static class RiMonitorGenerator
     {
@@ -15,89 +17,55 @@ namespace DaxStudio.Core.Utils
         /// <summary>
         /// Returns null when there is no relationship to monitor.
         /// </summary>
-        public static string Generate(IEnumerable<ADOTabularTable> fromTables)
+        /// <param name="fromTables">The tables whose outgoing relationships are monitored.</param>
+        /// <param name="isReversed">Identifies the copies of one-to-one relationships that go against the direction defined in the model.</param>
+        public static string Generate(IEnumerable<ADOTabularTable> fromTables, Func<ADOTabularRelationship, bool> isReversed = null)
         {
             var relationships = fromTables
                 .SelectMany(t => t.Relationships)
-                .Where(IsUserRelationship)
+                .Where(r => IsUserRelationship(r) && !(isReversed?.Invoke(r) ?? false))
                 .ToList();
 
             // Limited relationships never get the blank row that the ISBLANK filter depends on
             var skipped = relationships.Where(IsManyToMany).ToList();
-            var tables = relationships
+            var checks = relationships
                 .Where(r => !IsManyToMany(r))
-                .GroupBy(r => r.FromTable)
-                .Select(g => new { DaxName = g.Key.DaxName, Relationships = g.ToList() })
+                .Select((r, i) => new Check(i + 1, r))
                 .ToList();
-            if (tables.Count == 0) return null;
-
-            var variables = new List<string> { "VAR _SampleSize = 10" };
-            var rows = new List<string>();
-            var relationshipNumber = 0;
-            var tableNumber = 0;
-
-            foreach (var table in tables)
-            {
-                tableNumber++;
-                var checks = new List<Check>();
-                foreach (var relationship in table.Relationships)
-                {
-                    checks.Add(new Check(++relationshipNumber, relationship));
-                }
-
-                variables.AddRange(checks.Select(c => c.MissingVariable));
-                variables.AddRange(checks.Select(c => c.InvalidRowsVariable(table.DaxName)));
-
-                string tableInvalidRows;
-                if (checks.Count == 1)
-                {
-                    tableInvalidRows = checks[0].InvalidRowsName;
-                }
-                else
-                {
-                    // Subtracting the valid rows needs one simple filter per column, while counting
-                    // the invalid rows directly would need an OR across columns
-                    tableInvalidRows = $"_TableInvalidRows{tableNumber}";
-                    variables.Add($@"VAR {tableInvalidRows} =
-    COUNTROWS ( {table.DaxName} )
-        - CALCULATE (
-            COUNTROWS ( {table.DaxName} ),
-            {string.Join(",\n            ", checks.Select(c => $"NOT {c.FromColumn} IN {c.MissingName}"))}
-        )");
-                }
-
-                // Relationships on the same column can miss the same keys, so these are only counted once
-                var tableMissingKeys = string.Join(" + ", checks
-                    .GroupBy(c => c.FromColumn)
-                    .Select(g => g.Count() == 1
-                        ? $"COUNTROWS ( {g.First().MissingName} )"
-                        : $"COUNTROWS ( DISTINCT ( UNION ( {string.Join(", ", g.Select(c => c.MissingName))} ) ) )"));
-
-                rows.Add(Row("Table", table.DaxName, string.Empty, tableMissingKeys, tableInvalidRows, " \"\""));
-                rows.AddRange(checks.Select(c => Row("Relationship", c.FromColumn, c.ToColumn,
-                    $"COUNTROWS ( {c.MissingName} )", c.InvalidRowsName, c.Sample)));
-            }
+            if (checks.Count == 0) return null;
 
             var comments = new List<string>
             {
                 "// Referential integrity monitor",
                 "// Run it to preview the result. To keep it in the model, create a calculated table with the code below EVALUATE.",
-                "// Do not relate the new table to other tables. Filter Level = \"Table\" before summing the counts.",
-                "// Generate it again after adding, changing or removing relationships."
+                "// Do not relate the new table to other tables, and generate it again after changing the relationships.",
+                "// Do not sum Missing Keys: the same key can be missing in more than one relationship."
             };
             comments.AddRange(skipped.Select(r =>
                 $"// Not monitored (many-to-many): {SingleLine(ColumnName(r.FromTable, r.FromColumn))} -> {SingleLine(ColumnName(r.ToTable, r.ToColumn))}"));
 
+            var rows = string.Join(",\n", checks.Select(c => c.Row));
+            // UNION needs at least two tables
+            var result = checks.Count == 1 ? rows : $"    UNION (\n{Indent(rows)}\n    )";
+
             var query = $@"{string.Join("\n", comments)}
 EVALUATE
-{string.Join("\n", variables)}
+VAR _SampleSize = 10
+{string.Join("\n", checks.Select(c => c.MissingVariable))}
 RETURN
-    UNION (
-{string.Join(",\n", rows)}
-    )
+{result}
 ";
             return query.Replace("\r\n", "\n").Replace("\n", "\r\n");
         }
+
+        /// <summary>
+        /// The metadata lists one-to-one relationships in both tables, once in each direction.
+        /// </summary>
+        public static bool HasMirror(ADOTabularRelationship relationship) =>
+            relationship.ToTable.Relationships.Any(r =>
+                r.ToTable == relationship.FromTable
+                && r.FromColumn == relationship.ToColumn
+                && r.ToColumn == relationship.FromColumn);
 
         // Auto date/time tables are generated by the engine, so there is nothing to fix in them
         private static bool IsUserRelationship(ADOTabularRelationship relationship) =>
@@ -114,53 +82,51 @@ RETURN
 
         private static string SingleLine(string text) => text.Replace("\r", " ").Replace("\n", " ");
 
-        private static string StringLiteral(string text) => $"\"{text.Replace("\"", "\"\"")}\"";
+        private static string Indent(string text) => "    " + text.Replace("\r\n", "\n").Replace("\n", "\n    ");
 
-        private static string Row(string level, string from, string to, string missingKeys, string invalidRows, string sample) =>
-$@"        ROW (
-            ""Level"", {StringLiteral(level)},
-            ""From"", {StringLiteral(from)},
-            ""To"", {StringLiteral(to)},
-            ""Missing Keys"", {missingKeys} + 0,
-            ""Invalid Rows"", {invalidRows} + 0,
-            ""Sample"",{sample}
-        )";
+        private static string StringLiteral(string text) => $"\"{text.Replace("\"", "\"\"")}\"";
 
         private sealed class Check
         {
+            private readonly string _missing;
+            private readonly string _from;
+            private readonly string _to;
+
             public Check(int number, ADOTabularRelationship relationship)
             {
-                MissingName = $"_Missing{number}";
-                InvalidRowsName = $"_InvalidRows{number}";
-                FromColumn = ColumnName(relationship.FromTable, relationship.FromColumn);
-                ToColumn = ColumnName(relationship.ToTable, relationship.ToColumn);
+                _missing = $"_Missing{number}";
+                _from = ColumnName(relationship.FromTable, relationship.FromColumn);
+                _to = ColumnName(relationship.ToTable, relationship.ToColumn);
             }
 
-            public string MissingName { get; }
-            public string InvalidRowsName { get; }
-            public string FromColumn { get; }
-            public string ToColumn { get; }
-
             public string MissingVariable =>
-$@"VAR {MissingName} =
+$@"VAR {_missing} =
     CALCULATETABLE (
-        DISTINCT ( {FromColumn} ),
-        ISBLANK ( {ToColumn} ),
-        USERELATIONSHIP ( {FromColumn}, {ToColumn} )
+        DISTINCT ( {_from} ),
+        ISBLANK ( {_to} ),
+        USERELATIONSHIP ( {_from}, {_to} )
     )";
 
-            public string InvalidRowsVariable(string table) =>
-$@"VAR {InvalidRowsName} =
-    CALCULATE ( COUNTROWS ( {table} ), {MissingName} )";
-
-            public string Sample =>
-$@"
-                CONCATENATEX (
-                    TOPN ( _SampleSize, {MissingName}, {FromColumn}, ASC ),
-                    IF ( ISBLANK ( {FromColumn} ), ""(Blank)"", {FromColumn} & """" ),
-                    "", "",
-                    {FromColumn}, ASC
-                )";
+            // Text keys are quoted, so a comma inside a key is not mistaken for a separator
+            public string Row =>
+$@"    ROW (
+        ""From"", {StringLiteral(_from)},
+        ""To"", {StringLiteral(_to)},
+        ""Missing Keys"", COUNTROWS ( {_missing} ) + 0,
+        ""Sample"",
+            CONCATENATEX (
+                TOPN ( _SampleSize, {_missing}, {_from}, ASC ),
+                SWITCH (
+                    TRUE (),
+                    ISBLANK ( {_from} ), ""(Blank)"",
+                    ISTEXT ( {_from} ), """""""" & SUBSTITUTE ( {_from}, """""""", """""""""""" ) & """""""",
+                    {_from} & """"
+                ),
+                "", "",
+                {_from}, ASC
+            )
+                & IF ( COUNTROWS ( {_missing} ) > _SampleSize, "", ..."" )
+    )";
         }
     }
 }
