@@ -5,7 +5,6 @@ using DaxStudio.Parsers.Dax;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NSubstitute;
 using System;
-using System.Text.RegularExpressions;
 
 namespace DaxStudio.Tests
 {
@@ -47,23 +46,23 @@ namespace DaxStudio.Tests
             return dax;
         }
 
-        private static string Normalize(string dax) => Regex.Replace(dax, @"\s+", " ");
-
         [TestMethod]
-        public void SingleRelationshipReturnsOneRowWithoutUnion()
+        public void EachRelationshipAddsTwoLines()
         {
             var fact = Table("Fact");
-            Relate(fact, "Key", Table("Dim"), "Id");
+            Relate(fact, "Key", Table("Dim1"), "Id");
+            var oneRelationship = Generate(fact).Split('\n').Length;
+            Relate(fact, "Key", Table("Dim2"), "Id");
 
-            var dax = Normalize(Generate(fact));
+            var dax = Generate(fact);
 
-            StringAssert.Contains(dax, "CALCULATETABLE ( DISTINCT ( Fact[Key] ), ISBLANK ( Dim[Id] ), USERELATIONSHIP ( Fact[Key], Dim[Id] ) )");
-            StringAssert.Contains(dax, "\"From\", \"Fact[Key]\", \"To\", \"Dim[Id]\", \"Missing Keys\", COUNTROWS ( _Missing1 ) + 0, \"Sample\"");
-            Assert.IsFalse(dax.Contains("UNION"));
+            Assert.AreEqual(oneRelationship + 2, dax.Split('\n').Length);
+            StringAssert.Contains(dax, "VAR _K1 = CALCULATETABLE ( DISTINCT ( Fact[Key] ), ISBLANK ( Dim1[Id] ), USERELATIONSHIP ( Fact[Key], Dim1[Id] ) )");
+            StringAssert.Contains(dax, "( \"Fact[Key]\", \"Dim2[Id]\", COUNTX ( _K2, 1 ) + 0, CONCATENATEX ( TOPN ( _SampleSize, _K2 ), COALESCE ( Fact[Key], \"(Blank)\" ), \", \" ) )");
         }
 
         [TestMethod]
-        public void SeveralRelationshipsUseUniqueVariables()
+        public void SeveralTablesUseUniqueVariables()
         {
             var fact1 = Table("Fact1");
             var fact2 = Table("Fact2");
@@ -71,29 +70,10 @@ namespace DaxStudio.Tests
             Relate(fact1, "Key", dim, "Id");
             Relate(fact2, "Key", dim, "Id");
 
-            var dax = Normalize(Generate(fact1, fact2, dim));
+            var dax = Generate(fact1, fact2, dim);
 
-            StringAssert.Contains(dax, "VAR _Missing1 = CALCULATETABLE ( DISTINCT ( Fact1[Key] )");
-            StringAssert.Contains(dax, "VAR _Missing2 = CALCULATETABLE ( DISTINCT ( Fact2[Key] )");
-            StringAssert.Contains(dax, "UNION ( ROW (");
-        }
-
-        [TestMethod]
-        public void TableRowsAreNotCounted()
-        {
-            var fact = Table("Fact");
-            Relate(fact, "Key", Table("Dim"), "Id");
-
-            Assert.IsFalse(Generate(fact).Contains("COUNTROWS ( Fact )"));
-        }
-
-        [TestMethod]
-        public void TextKeysAreQuotedInTheSample()
-        {
-            var fact = Table("Fact");
-            Relate(fact, "Key", Table("Dim"), "Id");
-
-            StringAssert.Contains(Normalize(Generate(fact)), "ISTEXT ( Fact[Key] ), \"\"\"\" & SUBSTITUTE ( Fact[Key], \"\"\"\", \"\"\"\"\"\" ) & \"\"\"\"");
+            StringAssert.Contains(dax, "VAR _K1 = CALCULATETABLE ( DISTINCT ( Fact1[Key] )");
+            StringAssert.Contains(dax, "VAR _K2 = CALCULATETABLE ( DISTINCT ( Fact2[Key] )");
         }
 
         [TestMethod]
@@ -120,7 +100,7 @@ namespace DaxStudio.Tests
             var dax = Generate(fact);
 
             StringAssert.Contains(dax, "DISTINCT ( 'Bob''s \"Fact\"'[Key [x]]] )");
-            StringAssert.Contains(dax, "\"From\", \"'Bob''s \"\"Fact\"\"'[Key [x]]]\"");
+            StringAssert.Contains(dax, "( \"'Bob''s \"\"Fact\"\"'[Key [x]]]\"");
         }
 
         [TestMethod]
@@ -132,7 +112,7 @@ namespace DaxStudio.Tests
 
             var dax = Generate(fact);
 
-            StringAssert.Contains(dax, "// Not monitored (many-to-many): Fact[Group] -> Other[Group]");
+            StringAssert.Contains(dax, "// Not monitored: 1 many-to-many");
             Assert.IsFalse(dax.Contains("ISBLANK ( Other[Group] )"));
         }
 
@@ -152,23 +132,18 @@ namespace DaxStudio.Tests
             var dax = Generate(importFact, directQueryFact);
 
             StringAssert.Contains(dax, "DISTINCT ( ImportFact[Key] )");
-            StringAssert.Contains(dax, "// Not monitored (DirectQuery): ImportFact[Other] -> DirectQueryDim[Id]");
-            StringAssert.Contains(dax, "// Not monitored (DirectQuery): DirectQueryFact[Key] -> ImportDim[Id]");
+            StringAssert.Contains(dax, "// Not monitored: 2 DirectQuery");
             Assert.IsFalse(dax.Contains("ISBLANK ( DirectQueryDim[Id] )"));
             Assert.IsFalse(dax.Contains("DISTINCT ( DirectQueryFact[Key] )"));
             Assert.IsNull(RiMonitorGenerator.Generate(new[] { directQueryFact }));
         }
 
         [TestMethod]
-        public void StorageModeWarningsAreOnlyAddedWhenNeeded()
+        public void DirectLakeWarningIsOnlyAddedWhenNeeded()
         {
             var fact = Table("Fact");
             Relate(fact, "Key", Table("Dim"), "Id");
-
-            var import = Generate(fact);
-            Assert.IsFalse(import.Contains("Direct Lake"));
-            Assert.IsFalse(import.Contains("could not be read"));
-            StringAssert.Contains(RiMonitorGenerator.Generate(new[] { fact }, storageModesLoaded: false), "could not be read");
+            Assert.IsFalse(Generate(fact).Contains("Direct Lake"));
 
             fact.HasDirectLakePartitions = true;
             StringAssert.Contains(Generate(fact), "// Direct Lake:");

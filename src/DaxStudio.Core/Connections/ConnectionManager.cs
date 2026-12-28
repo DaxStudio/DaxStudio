@@ -1135,18 +1135,30 @@ namespace DaxStudio.Core.Connections
         public string DefineRiMonitorTableQuery(string tableCaption, bool allTables)
         {
             var model = _dmvConnection.Database.Models.BaseModel;
-            var storageModesLoaded = TryLoadStorageModes(model);
+            if (!TryLoadStorageModes(model)) RiMonitorWarning("The storage mode of the tables could not be read. DirectQuery tables are not supported, so remove their relationships from the RI monitor.");
+
             var tables = model.Tables.Where(t => allTables || t.Caption == tableCaption).ToList();
 
-            // Only one-to-one relationships need the direction, so the DMVs are not queried for the others
-            var hasMirrors = tables.SelectMany(t => t.Relationships).Any(RiMonitorGenerator.HasMirror);
-            var directions = hasMirrors ? GetRelationshipDirections() : null;
-            if (directions == null) return RiMonitorGenerator.Generate(tables, storageModesLoaded);
+            // Only one-to-one relationships need the direction. A VPAX file does not list them twice.
+            if (!tables.SelectMany(t => t.Relationships).Any(RiMonitorGenerator.HasMirror)) return RiMonitorGenerator.Generate(tables);
 
-            return RiMonitorGenerator.Generate(tables, storageModesLoaded, r => RiMonitorGenerator.HasMirror(r)
+            var directions = GetRelationshipDirections();
+            if (directions == null)
+            {
+                RiMonitorWarning("The direction of the relationships could not be read, so the RI monitor has the one-to-one relationships in both directions.");
+                return RiMonitorGenerator.Generate(tables);
+            }
+
+            return RiMonitorGenerator.Generate(tables, r => RiMonitorGenerator.HasMirror(r)
                 && !directions.Contains((r.FromTable.Name, r.FromColumn, r.ToTable.Name, r.ToColumn))
                 && directions.Contains((r.ToTable.Name, r.ToColumn, r.FromTable.Name, r.FromColumn)));
         }
+
+        private void RiMonitorWarning(string message) =>
+            _eventAggregator.PublishAsync(new OutputMessage(MessageType.Warning, message));
+
+        // These DMVs are read on a cloned connection, because the measures are loaded in the background on the main one
+        private bool CanReadModelDmvs => _dmvConnection.ServerType != ServerType.Offline && !IsPowerPivot && IsAdminConnection;
 
         /// <summary>
         /// Flags the tables with DirectQuery or Direct Lake partitions. Returns false when the DMVs
@@ -1156,25 +1168,27 @@ namespace DaxStudio.Core.Connections
         {
             // a VPAX file already has the storage modes
             if (_dmvConnection.ServerType == ServerType.Offline) return true;
-            if (IsPowerPivot || !IsAdminConnection) return false;
+            if (!CanReadModelDmvs) return false;
 
             try
             {
-                // import partitions are the most common, so they are left out to keep the result small
-                var partitions = ExecuteMetadataDaxQueryDataTable($"select [TableID], [Mode] from $SYSTEM.TMSCHEMA_PARTITIONS where [Mode] <> {(int)TOM.Tabular.ModeType.Import}").AsEnumerable()
-                    .Select(r => (TableId: r["TableID"].ToString(), Mode: ToModeType(r["Mode"])))
-                    .ToList();
-                if (partitions.Count == 0) return true;
-
-                var defaultMode = ToModeType(ExecuteMetadataDaxQueryDataTable("select [DefaultMode] from $SYSTEM.TMSCHEMA_MODEL").Rows[0]["DefaultMode"]);
-                var tableNames = ExecuteMetadataDaxQueryDataTable("select [ID], [Name] from $SYSTEM.TMSCHEMA_TABLES").AsEnumerable()
-                    .ToDictionary(r => r["ID"].ToString(), r => r["Name"].ToString().CleanTableName());
-                var modes = partitions.ToLookup(p => tableNames[p.TableId], p => p.Mode == TOM.Tabular.ModeType.Default ? defaultMode : p.Mode);
-
-                foreach (var table in model.Tables)
+                using (var conn = _dmvConnection.Clone())
                 {
-                    table.HasDirectQueryPartitions = modes[table.Name].Contains(TOM.Tabular.ModeType.DirectQuery);
-                    table.HasDirectLakePartitions = modes[table.Name].Contains(TOM.Tabular.ModeType.DirectLake);
+                    // import partitions are the most common, so they are left out to keep the result small
+                    var partitions = conn.ExecuteDaxQueryDataTable($"select [TableID], [Mode] from $SYSTEM.TMSCHEMA_PARTITIONS where [Mode] <> {(int)TOM.Tabular.ModeType.Import}").AsEnumerable()
+                        .Select(r => (TableId: r["TableID"].ToString(), Mode: ToModeType(r["Mode"])))
+                        .ToList();
+                    if (partitions.Count == 0) return true;
+
+                    var defaultMode = ToModeType(conn.ExecuteDaxQueryDataTable("select [DefaultMode] from $SYSTEM.TMSCHEMA_MODEL").Rows[0]["DefaultMode"]);
+                    var tableNames = ReadTableNames(conn);
+                    var modes = partitions.ToLookup(p => tableNames[p.TableId], p => p.Mode == TOM.Tabular.ModeType.Default ? defaultMode : p.Mode);
+
+                    foreach (var table in model.Tables)
+                    {
+                        table.HasDirectQueryPartitions = modes[table.Name].Contains(TOM.Tabular.ModeType.DirectQuery);
+                        table.HasDirectLakePartitions = modes[table.Name].Contains(TOM.Tabular.ModeType.DirectLake);
+                    }
                 }
                 return true;
             }
@@ -1185,6 +1199,10 @@ namespace DaxStudio.Core.Connections
             }
         }
 
+        private static Dictionary<string, string> ReadTableNames(ADOTabularConnection conn) =>
+            conn.ExecuteDaxQueryDataTable("select [ID], [Name] from $SYSTEM.TMSCHEMA_TABLES").AsEnumerable()
+                .ToDictionary(r => r["ID"].ToString(), r => r["Name"].ToString().CleanTableName());
+
         private static TOM.Tabular.ModeType ToModeType(object value) =>
             (TOM.Tabular.ModeType)Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
 
@@ -1194,17 +1212,21 @@ namespace DaxStudio.Core.Connections
         /// </summary>
         private HashSet<(string FromTable, string FromColumn, string ToTable, string ToColumn)> GetRelationshipDirections()
         {
+            if (!CanReadModelDmvs) return null;
+
             try
             {
-                var tables = ExecuteMetadataDaxQueryDataTable("select [ID], [Name] from $SYSTEM.TMSCHEMA_TABLES").AsEnumerable()
-                    .ToDictionary(r => r["ID"].ToString(), r => r["Name"].ToString().CleanTableName());
-                var columns = ExecuteMetadataDaxQueryDataTable("select [ID], [ExplicitName], [InferredName] from $SYSTEM.TMSCHEMA_COLUMNS").AsEnumerable()
-                    .ToDictionary(r => r["ID"].ToString(), r => string.IsNullOrEmpty(r["ExplicitName"].ToString()) ? r["InferredName"].ToString() : r["ExplicitName"].ToString());
-                var relationships = ExecuteMetadataDaxQueryDataTable("select [FromTableID], [FromColumnID], [ToTableID], [ToColumnID] from $SYSTEM.TMSCHEMA_RELATIONSHIPS");
+                using (var conn = _dmvConnection.Clone())
+                {
+                    var tables = ReadTableNames(conn);
+                    var columns = conn.ExecuteDaxQueryDataTable("select [ID], [ExplicitName], [InferredName] from $SYSTEM.TMSCHEMA_COLUMNS").AsEnumerable()
+                        .ToDictionary(r => r["ID"].ToString(), r => string.IsNullOrEmpty(r["ExplicitName"].ToString()) ? r["InferredName"].ToString() : r["ExplicitName"].ToString());
+                    var relationships = conn.ExecuteDaxQueryDataTable("select [FromTableID], [FromColumnID], [ToTableID], [ToColumnID] from $SYSTEM.TMSCHEMA_RELATIONSHIPS");
 
-                return new HashSet<(string, string, string, string)>(relationships.AsEnumerable().Select(r => (
-                    tables[r["FromTableID"].ToString()], columns[r["FromColumnID"].ToString()],
-                    tables[r["ToTableID"].ToString()], columns[r["ToColumnID"].ToString()])));
+                    return new HashSet<(string, string, string, string)>(relationships.AsEnumerable().Select(r => (
+                        tables[r["FromTableID"].ToString()], columns[r["FromColumnID"].ToString()],
+                        tables[r["ToTableID"].ToString()], columns[r["ToColumnID"].ToString()])));
+                }
             }
             catch (Exception ex)
             {

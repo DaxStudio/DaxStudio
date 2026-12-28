@@ -7,8 +7,7 @@ namespace DaxStudio.Core.Utils
 {
     /// <summary>
     /// Generates the DAX of a calculated table that monitors referential integrity, with one row per
-    /// relationship. The count and the sample both come from the distinct missing keys, so the rows of
-    /// the table are never counted.
+    /// relationship. Models can have hundreds of relationships, so each one only adds two lines.
     /// </summary>
     public static class RiMonitorGenerator
     {
@@ -18,49 +17,58 @@ namespace DaxStudio.Core.Utils
         /// Returns null when there is no relationship to monitor.
         /// </summary>
         /// <param name="fromTables">The tables whose outgoing relationships are monitored.</param>
-        /// <param name="storageModesLoaded">False when the DirectQuery tables could not be identified.</param>
         /// <param name="isReversed">Identifies the copies of one-to-one relationships that go against the direction defined in the model.</param>
-        public static string Generate(IEnumerable<ADOTabularTable> fromTables, bool storageModesLoaded = true, Func<ADOTabularRelationship, bool> isReversed = null)
+        public static string Generate(IEnumerable<ADOTabularTable> fromTables, Func<ADOTabularRelationship, bool> isReversed = null)
         {
             var relationships = fromTables
                 .SelectMany(t => t.Relationships)
                 .Where(r => IsUserRelationship(r) && !(isReversed?.Invoke(r) ?? false))
                 .ToList();
-
             var monitored = relationships.Where(r => SkipReason(r) == null).ToList();
             if (monitored.Count == 0) return null;
-            var checks = monitored.Select((r, i) => new Check(i + 1, r)).ToList();
 
-            var comments = new List<string>
+            var lines = new List<string>
             {
-                "// Referential integrity monitor",
-                "// Run it to preview the result. To keep it in the model, create a calculated table with the code below EVALUATE.",
-                "// Do not relate the new table to other tables, and generate it again after changing the relationships.",
-                "// Do not sum Missing Keys: the same key can be missing in more than one relationship."
+                "// RI monitor: run it to preview, then create a calculated table with the code below EVALUATE.",
+                "// Generate it again after changing relationships. Do not relate this table to others or sum Missing Keys."
             };
             if (monitored.Any(r => r.FromTable.HasDirectLakePartitions || r.ToTable.HasDirectLakePartitions))
             {
-                comments.Add("// Direct Lake: the calculated table is not supported on SQL endpoints, only on OneLake.");
+                lines.Add("// Direct Lake: the calculated table is only supported on OneLake, not on SQL endpoints.");
             }
-            if (!storageModesLoaded)
+            var skipped = relationships.Select(SkipReason).Where(reason => reason != null).GroupBy(reason => reason).ToList();
+            if (skipped.Count > 0)
             {
-                comments.Add("// The storage mode of the tables could not be read. DirectQuery tables are not supported, remove them if there are any.");
+                lines.Add($"// Not monitored: {string.Join(", ", skipped.Select(g => $"{g.Count()} {g.Key}"))}");
             }
-            comments.AddRange(relationships.Where(r => SkipReason(r) != null).Select(r =>
-                $"// Not monitored ({SkipReason(r)}): {SingleLine(ColumnName(r.FromTable, r.FromColumn))} -> {SingleLine(ColumnName(r.ToTable, r.ToColumn))}"));
 
-            var rows = string.Join(",\n", checks.Select(c => c.Row));
-            // UNION needs at least two tables
-            var result = checks.Count == 1 ? rows : $"    UNION (\n{Indent(rows)}\n    )";
+            lines.Add("EVALUATE");
+            lines.Add("VAR _SampleSize = 10");
+            lines.AddRange(monitored.Select((r, i) => MissingKeys($"_K{i + 1}", r)));
+            lines.Add("RETURN");
+            lines.Add("    SELECTCOLUMNS (");
+            lines.Add("        {");
+            lines.Add(string.Join(",\r\n", monitored.Select((r, i) => Row($"_K{i + 1}", r))));
+            lines.Add("        },");
+            lines.Add("        \"From\", [Value1], \"To\", [Value2], \"Missing Keys\", [Value3], \"Sample\", [Value4]");
+            lines.Add("    )");
+            return string.Join("\r\n", lines) + "\r\n";
+        }
 
-            var query = $@"{string.Join("\n", comments)}
-EVALUATE
-VAR _SampleSize = 10
-{string.Join("\n", checks.Select(c => c.MissingVariable))}
-RETURN
-{result}
-";
-            return query.Replace("\r\n", "\n").Replace("\n", "\r\n");
+        private static string MissingKeys(string variable, ADOTabularRelationship relationship)
+        {
+            var from = ColumnName(relationship.FromTable, relationship.FromColumn);
+            var to = ColumnName(relationship.ToTable, relationship.ToColumn);
+            return $"VAR {variable} = CALCULATETABLE ( DISTINCT ( {from} ), ISBLANK ( {to} ), USERELATIONSHIP ( {from}, {to} ) )";
+        }
+
+        // COUNTX reuses the keys read for the sample, while COUNTROWS would add a second storage engine query
+        private static string Row(string variable, ADOTabularRelationship relationship)
+        {
+            var from = ColumnName(relationship.FromTable, relationship.FromColumn);
+            var to = ColumnName(relationship.ToTable, relationship.ToColumn);
+            return $"            ( {StringLiteral(from)}, {StringLiteral(to)}, COUNTX ( {variable}, 1 ) + 0, "
+                + $"CONCATENATEX ( TOPN ( _SampleSize, {variable} ), COALESCE ( {from}, \"(Blank)\" ), \", \" ) )";
         }
 
         /// <summary>
@@ -93,53 +101,6 @@ RETURN
         private static string ColumnName(ADOTabularTable table, string column) =>
             $"{table.DaxName}[{column.Replace("]", "]]")}]";
 
-        private static string SingleLine(string text) => text.Replace("\r", " ").Replace("\n", " ");
-
-        private static string Indent(string text) => "    " + text.Replace("\r\n", "\n").Replace("\n", "\n    ");
-
         private static string StringLiteral(string text) => $"\"{text.Replace("\"", "\"\"")}\"";
-
-        private sealed class Check
-        {
-            private readonly string _missing;
-            private readonly string _from;
-            private readonly string _to;
-
-            public Check(int number, ADOTabularRelationship relationship)
-            {
-                _missing = $"_Missing{number}";
-                _from = ColumnName(relationship.FromTable, relationship.FromColumn);
-                _to = ColumnName(relationship.ToTable, relationship.ToColumn);
-            }
-
-            public string MissingVariable =>
-$@"VAR {_missing} =
-    CALCULATETABLE (
-        DISTINCT ( {_from} ),
-        ISBLANK ( {_to} ),
-        USERELATIONSHIP ( {_from}, {_to} )
-    )";
-
-            // Text keys are quoted, so a comma inside a key is not mistaken for a separator
-            public string Row =>
-$@"    ROW (
-        ""From"", {StringLiteral(_from)},
-        ""To"", {StringLiteral(_to)},
-        ""Missing Keys"", COUNTROWS ( {_missing} ) + 0,
-        ""Sample"",
-            CONCATENATEX (
-                TOPN ( _SampleSize, {_missing}, {_from}, ASC ),
-                SWITCH (
-                    TRUE (),
-                    ISBLANK ( {_from} ), ""(Blank)"",
-                    ISTEXT ( {_from} ), """""""" & SUBSTITUTE ( {_from}, """""""", """""""""""" ) & """""""",
-                    {_from} & """"
-                ),
-                "", "",
-                {_from}, ASC
-            )
-                & IF ( COUNTROWS ( {_missing} ) > _SampleSize, "", ..."" )
-    )";
-        }
     }
 }
