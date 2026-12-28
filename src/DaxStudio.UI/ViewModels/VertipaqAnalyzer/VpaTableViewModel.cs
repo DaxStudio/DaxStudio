@@ -137,6 +137,11 @@ namespace DaxStudio.UI.ViewModels
         public long ColumnMaxTotalSize { get; }
         public long ColumnsMaxCardinality { get; }
 
+        // One EVALUATE per relationship, since the key columns can have different data types
+        public string RiViolationQuery => string.Join("\n\n", RelationshipsFrom
+            .Where(r => r.MissingKeys > 0)
+            .Select(r => r.RiViolationQuery));
+
         public int CompareTo(object obj)
         {
             var objTable = (VpaTableViewModel)obj;
