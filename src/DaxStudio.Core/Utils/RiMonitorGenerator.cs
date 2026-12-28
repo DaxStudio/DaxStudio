@@ -18,21 +18,18 @@ namespace DaxStudio.Core.Utils
         /// Returns null when there is no relationship to monitor.
         /// </summary>
         /// <param name="fromTables">The tables whose outgoing relationships are monitored.</param>
+        /// <param name="storageModesLoaded">False when the DirectQuery tables could not be identified.</param>
         /// <param name="isReversed">Identifies the copies of one-to-one relationships that go against the direction defined in the model.</param>
-        public static string Generate(IEnumerable<ADOTabularTable> fromTables, Func<ADOTabularRelationship, bool> isReversed = null)
+        public static string Generate(IEnumerable<ADOTabularTable> fromTables, bool storageModesLoaded = true, Func<ADOTabularRelationship, bool> isReversed = null)
         {
             var relationships = fromTables
                 .SelectMany(t => t.Relationships)
                 .Where(r => IsUserRelationship(r) && !(isReversed?.Invoke(r) ?? false))
                 .ToList();
 
-            // Limited relationships never get the blank row that the ISBLANK filter depends on
-            var skipped = relationships.Where(IsManyToMany).ToList();
-            var checks = relationships
-                .Where(r => !IsManyToMany(r))
-                .Select((r, i) => new Check(i + 1, r))
-                .ToList();
-            if (checks.Count == 0) return null;
+            var monitored = relationships.Where(r => SkipReason(r) == null).ToList();
+            if (monitored.Count == 0) return null;
+            var checks = monitored.Select((r, i) => new Check(i + 1, r)).ToList();
 
             var comments = new List<string>
             {
@@ -41,8 +38,16 @@ namespace DaxStudio.Core.Utils
                 "// Do not relate the new table to other tables, and generate it again after changing the relationships.",
                 "// Do not sum Missing Keys: the same key can be missing in more than one relationship."
             };
-            comments.AddRange(skipped.Select(r =>
-                $"// Not monitored (many-to-many): {SingleLine(ColumnName(r.FromTable, r.FromColumn))} -> {SingleLine(ColumnName(r.ToTable, r.ToColumn))}"));
+            if (monitored.Any(r => r.FromTable.HasDirectLakePartitions || r.ToTable.HasDirectLakePartitions))
+            {
+                comments.Add("// Direct Lake: the calculated table is not supported on SQL endpoints, only on OneLake.");
+            }
+            if (!storageModesLoaded)
+            {
+                comments.Add("// The storage mode of the tables could not be read. DirectQuery tables are not supported, remove them if there are any.");
+            }
+            comments.AddRange(relationships.Where(r => SkipReason(r) != null).Select(r =>
+                $"// Not monitored ({SkipReason(r)}): {SingleLine(ColumnName(r.FromTable, r.FromColumn))} -> {SingleLine(ColumnName(r.ToTable, r.ToColumn))}"));
 
             var rows = string.Join(",\n", checks.Select(c => c.Row));
             // UNION needs at least two tables
@@ -76,6 +81,14 @@ RETURN
 
         private static bool IsManyToMany(ADOTabularRelationship relationship) =>
             relationship.FromColumnMultiplicity == Many && relationship.ToColumnMultiplicity == Many;
+
+        // Limited relationships never get the blank row that the ISBLANK filter depends on. These are the
+        // many-to-many ones and, in composite models, the ones between DirectQuery and another source.
+        private static string SkipReason(ADOTabularRelationship relationship)
+        {
+            if (relationship.FromTable.HasDirectQueryPartitions || relationship.ToTable.HasDirectQueryPartitions) return "DirectQuery";
+            return IsManyToMany(relationship) ? "many-to-many" : null;
+        }
 
         private static string ColumnName(ADOTabularTable table, string column) =>
             $"{table.DaxName}[{column.Replace("]", "]]")}]";

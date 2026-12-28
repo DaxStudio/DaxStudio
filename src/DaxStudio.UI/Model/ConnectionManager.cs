@@ -39,7 +39,7 @@ namespace DaxStudio.UI.Model
                     // XmlReader in use errors
 
                     tmpModel = _dmvConnection.Database.Models[SelectedModel.Name];
-
+                    TryLoadStorageModes(tmpModel);
                 }
 
                 var tvt = tmpModel.TreeViewTables(options, _eventAggregator, metadataPane);

@@ -562,9 +562,11 @@
                                                     cal:Message.Attach="[Event Click] = [Action DefineAllMeasuresAllTables($dataContext)]">
                                                 </MenuItem>
                                                 <MenuItem Header="Define RI Monitor Table"
+                                                    Visibility="{Binding SupportsRiMonitor, Converter={StaticResource BoolToVisibilityConverter}}"
                                                     cal:Message.Attach="[Event Click] = [Action DefineRiMonitorTableOneTable($dataContext)]">
                                                 </MenuItem>
                                                 <MenuItem Header="Define RI Monitor Table (All tables)"
+                                                    Visibility="{Binding SupportsRiMonitor, Converter={StaticResource BoolToVisibilityConverter}}"
                                                     cal:Message.Attach="[Event Click] = [Action DefineRiMonitorTableAllTables($dataContext)]">
                                                 </MenuItem>
                                                 <MenuItem Header="Show Objects That Reference Table"

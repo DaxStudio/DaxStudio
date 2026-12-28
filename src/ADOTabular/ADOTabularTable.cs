@@ -121,6 +121,12 @@ namespace ADOTabular
         public bool Private { get; }
         public bool ShowAsVariationsOnly { get; }
 
+        /// <summary>
+        /// True for DirectQuery and hybrid tables. Dual tables are also cached in memory, so they are not included.
+        /// </summary>
+        public bool HasDirectQueryPartitions { get; set; }
+        public bool HasDirectLakePartitions { get; set; }
+
         public bool IsDateTable => DataCategory == "Time";
         public string DataCategory { get; internal set; }
 

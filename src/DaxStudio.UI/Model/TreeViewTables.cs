@@ -347,6 +347,7 @@ namespace DaxStudio.UI.Model
         public string Description { get { return _table.Description; } }
         public override bool IsVisible => _table.IsVisible;
         public bool IsDateTable => _table.IsDateTable;
+        public bool SupportsRiMonitor => !_table.HasDirectQueryPartitions;
         public bool ShowDescription { get { return !string.IsNullOrEmpty(Description); } }
         public override bool IsCriteriaMatched(string criteria)
         {

@@ -1135,17 +1135,58 @@ namespace DaxStudio.Core.Connections
         public string DefineRiMonitorTableQuery(string tableCaption, bool allTables)
         {
             var model = _dmvConnection.Database.Models.BaseModel;
+            var storageModesLoaded = TryLoadStorageModes(model);
             var tables = model.Tables.Where(t => allTables || t.Caption == tableCaption).ToList();
 
             // Only one-to-one relationships need the direction, so the DMVs are not queried for the others
             var hasMirrors = tables.SelectMany(t => t.Relationships).Any(RiMonitorGenerator.HasMirror);
             var directions = hasMirrors ? GetRelationshipDirections() : null;
-            if (directions == null) return RiMonitorGenerator.Generate(tables);
+            if (directions == null) return RiMonitorGenerator.Generate(tables, storageModesLoaded);
 
-            return RiMonitorGenerator.Generate(tables, r => RiMonitorGenerator.HasMirror(r)
+            return RiMonitorGenerator.Generate(tables, storageModesLoaded, r => RiMonitorGenerator.HasMirror(r)
                 && !directions.Contains((r.FromTable.Name, r.FromColumn, r.ToTable.Name, r.ToColumn))
                 && directions.Contains((r.ToTable.Name, r.ToColumn, r.FromTable.Name, r.FromColumn)));
         }
+
+        /// <summary>
+        /// Flags the tables with DirectQuery or Direct Lake partitions. Returns false when the DMVs
+        /// are not available, for example without admin permissions.
+        /// </summary>
+        protected bool TryLoadStorageModes(ADOTabularModel model)
+        {
+            // a VPAX file already has the storage modes
+            if (_dmvConnection.ServerType == ServerType.Offline) return true;
+            if (IsPowerPivot || !IsAdminConnection) return false;
+
+            try
+            {
+                // import partitions are the most common, so they are left out to keep the result small
+                var partitions = ExecuteMetadataDaxQueryDataTable($"select [TableID], [Mode] from $SYSTEM.TMSCHEMA_PARTITIONS where [Mode] <> {(int)TOM.Tabular.ModeType.Import}").AsEnumerable()
+                    .Select(r => (TableId: r["TableID"].ToString(), Mode: ToModeType(r["Mode"])))
+                    .ToList();
+                if (partitions.Count == 0) return true;
+
+                var defaultMode = ToModeType(ExecuteMetadataDaxQueryDataTable("select [DefaultMode] from $SYSTEM.TMSCHEMA_MODEL").Rows[0]["DefaultMode"]);
+                var tableNames = ExecuteMetadataDaxQueryDataTable("select [ID], [Name] from $SYSTEM.TMSCHEMA_TABLES").AsEnumerable()
+                    .ToDictionary(r => r["ID"].ToString(), r => r["Name"].ToString().CleanTableName());
+                var modes = partitions.ToLookup(p => tableNames[p.TableId], p => p.Mode == TOM.Tabular.ModeType.Default ? defaultMode : p.Mode);
+
+                foreach (var table in model.Tables)
+                {
+                    table.HasDirectQueryPartitions = modes[table.Name].Contains(TOM.Tabular.ModeType.DirectQuery);
+                    table.HasDirectLakePartitions = modes[table.Name].Contains(TOM.Tabular.ModeType.DirectLake);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, Common.Constants.LogMessageTemplate, nameof(ConnectionManager), nameof(TryLoadStorageModes), "Unable to read the storage mode of the tables");
+                return false;
+            }
+        }
+
+        private static TOM.Tabular.ModeType ToModeType(object value) =>
+            (TOM.Tabular.ModeType)Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
         /// Reads the From and To columns of each relationship as defined in the model. Returns null

@@ -105,7 +105,7 @@ namespace DaxStudio.Tests
             Relate(to, "Id", from, "Key");
 
             Assert.IsTrue(RiMonitorGenerator.HasMirror(from.Relationships[0]));
-            var dax = RiMonitorGenerator.Generate(new[] { from, to }, r => r.FromTable == to);
+            var dax = RiMonitorGenerator.Generate(new[] { from, to }, isReversed: r => r.FromTable == to);
 
             StringAssert.Contains(dax, $"DISTINCT ( {from.DaxName}[Key] )");
             Assert.IsFalse(dax.Contains($"DISTINCT ( {to.DaxName}[Id] )"));
@@ -134,6 +134,44 @@ namespace DaxStudio.Tests
 
             StringAssert.Contains(dax, "// Not monitored (many-to-many): Fact[Group] -> Other[Group]");
             Assert.IsFalse(dax.Contains("ISBLANK ( Other[Group] )"));
+        }
+
+        [TestMethod]
+        public void DirectQueryOnEitherSideIsReportedButNotMonitored()
+        {
+            var importFact = Table("ImportFact");
+            var importDim = Table("ImportDim");
+            var directQueryFact = Table("DirectQueryFact");
+            var directQueryDim = Table("DirectQueryDim");
+            directQueryFact.HasDirectQueryPartitions = true;
+            directQueryDim.HasDirectQueryPartitions = true;
+            Relate(importFact, "Key", importDim, "Id");
+            Relate(importFact, "Other", directQueryDim, "Id");
+            Relate(directQueryFact, "Key", importDim, "Id");
+
+            var dax = Generate(importFact, directQueryFact);
+
+            StringAssert.Contains(dax, "DISTINCT ( ImportFact[Key] )");
+            StringAssert.Contains(dax, "// Not monitored (DirectQuery): ImportFact[Other] -> DirectQueryDim[Id]");
+            StringAssert.Contains(dax, "// Not monitored (DirectQuery): DirectQueryFact[Key] -> ImportDim[Id]");
+            Assert.IsFalse(dax.Contains("ISBLANK ( DirectQueryDim[Id] )"));
+            Assert.IsFalse(dax.Contains("DISTINCT ( DirectQueryFact[Key] )"));
+            Assert.IsNull(RiMonitorGenerator.Generate(new[] { directQueryFact }));
+        }
+
+        [TestMethod]
+        public void StorageModeWarningsAreOnlyAddedWhenNeeded()
+        {
+            var fact = Table("Fact");
+            Relate(fact, "Key", Table("Dim"), "Id");
+
+            var import = Generate(fact);
+            Assert.IsFalse(import.Contains("Direct Lake"));
+            Assert.IsFalse(import.Contains("could not be read"));
+            StringAssert.Contains(RiMonitorGenerator.Generate(new[] { fact }, storageModesLoaded: false), "could not be read");
+
+            fact.HasDirectLakePartitions = true;
+            StringAssert.Contains(Generate(fact), "// Direct Lake:");
         }
 
         [TestMethod]

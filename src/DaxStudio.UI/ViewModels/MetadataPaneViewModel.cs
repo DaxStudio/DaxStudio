@@ -885,7 +885,7 @@ namespace DaxStudio.UI.ViewModels
                 if (string.IsNullOrEmpty(query))
                 {
                     var scope = allTables ? "in this model" : $"starting from table '{item.Caption}'";
-                    EventAggregator.PublishAsync(new OutputMessage(MessageType.Warning, $"There are no relationships to monitor {scope}. Many-to-many relationships are not supported."));
+                    EventAggregator.PublishAsync(new OutputMessage(MessageType.Warning, $"There are no relationships to monitor {scope}. Many-to-many relationships and DirectQuery tables are not supported."));
                     return;
                 }
                 EventAggregator.PublishAsync(new SendTextToEditor(query));
