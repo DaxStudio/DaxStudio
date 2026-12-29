@@ -536,5 +536,12 @@ namespace DaxStudio.UI.ViewModels
             System.Diagnostics.Debug.WriteLine(rel.RiViolationQuery);
             _eventAggregator.PublishAsync(new SendTextToEditor(rel.RiViolationQuery));
         }
+
+        public void GenerateTableRIViolationQuery(object args)
+        {
+            var table = args as VpaTableViewModel;
+            if (table == null) return;
+            _eventAggregator.PublishAsync(new SendTextToEditor(table.RiViolationQuery));
+        }
     }
 }
