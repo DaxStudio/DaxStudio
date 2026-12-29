@@ -23,9 +23,23 @@ namespace DaxStudio.Core.Utils
             var relationships = fromTables
                 .SelectMany(t => t.Relationships)
                 .Where(r => IsUserRelationship(r) && !(isReversed?.Invoke(r) ?? false))
-                .ToList();
-            var monitored = relationships.Where(r => SkipReason(r) == null).ToList();
+                .ToLookup(SkipReason);
+            var monitored = relationships[null].ToList();
             if (monitored.Count == 0) return null;
+
+            var variables = new List<string>();
+            var rows = new List<string>();
+            foreach (var relationship in monitored)
+            {
+                var from = ColumnName(relationship.FromTable, relationship.FromColumn);
+                var to = ColumnName(relationship.ToTable, relationship.ToColumn);
+                var keys = $"_K{variables.Count + 1}";
+
+                variables.Add($"VAR {keys} = CALCULATETABLE ( DISTINCT ( {from} ), ISBLANK ( {to} ), USERELATIONSHIP ( {from}, {to} ) )");
+                // COUNTX reuses the keys read for the sample, while COUNTROWS would add a second storage engine query
+                rows.Add($"            ( {StringLiteral(from)}, {StringLiteral(to)}, COUNTX ( {keys}, 1 ) + 0, "
+                    + $"CONCATENATEX ( TOPN ( _SampleSize, {keys} ), COALESCE ( {from}, \"(Blank)\" ), \", \" ) )");
+            }
 
             var lines = new List<string>
             {
@@ -37,19 +51,16 @@ namespace DaxStudio.Core.Utils
             {
                 lines.Add("// Direct Lake: the calculated table is only supported on OneLake, not on SQL endpoints.");
             }
-            var skipped = relationships.Select(SkipReason).Where(reason => reason != null).GroupBy(reason => reason).ToList();
-            if (skipped.Count > 0)
-            {
-                lines.Add($"// Not monitored: {string.Join(", ", skipped.Select(g => $"{g.Count()} {g.Key}"))}");
-            }
+            var skipped = relationships.Where(g => g.Key != null).Select(g => $"{g.Count()} {g.Key}").ToList();
+            if (skipped.Count > 0) lines.Add($"// Not monitored: {string.Join(", ", skipped)}");
 
             lines.Add("EVALUATE");
             lines.Add("VAR _SampleSize = 10");
-            lines.AddRange(monitored.Select((r, i) => MissingKeys($"_K{i + 1}", r)));
+            lines.AddRange(variables);
             lines.Add("RETURN");
             lines.Add("    SELECTCOLUMNS (");
             lines.Add("        {");
-            lines.Add(string.Join(",\r\n", monitored.Select((r, i) => Row($"_K{i + 1}", r))));
+            lines.Add(string.Join(",\r\n", rows));
             lines.Add("        },");
             lines.Add("        \"From\", [Value1], \"To\", [Value2], \"Missing Keys\", [Value3], \"Sample\", [Value4]");
             lines.Add("    )");
@@ -62,27 +73,11 @@ namespace DaxStudio.Core.Utils
         public static bool CanMonitor(ADOTabularTable table) =>
             table.Relationships.Any(r => IsUserRelationship(r) && SkipReason(r) == null);
 
-        private static string MissingKeys(string variable, ADOTabularRelationship relationship)
-        {
-            var from = ColumnName(relationship.FromTable, relationship.FromColumn);
-            var to = ColumnName(relationship.ToTable, relationship.ToColumn);
-            return $"VAR {variable} = CALCULATETABLE ( DISTINCT ( {from} ), ISBLANK ( {to} ), USERELATIONSHIP ( {from}, {to} ) )";
-        }
-
-        // COUNTX reuses the keys read for the sample, while COUNTROWS would add a second storage engine query
-        private static string Row(string variable, ADOTabularRelationship relationship)
-        {
-            var from = ColumnName(relationship.FromTable, relationship.FromColumn);
-            var to = ColumnName(relationship.ToTable, relationship.ToColumn);
-            return $"            ( {StringLiteral(from)}, {StringLiteral(to)}, COUNTX ( {variable}, 1 ) + 0, "
-                + $"CONCATENATEX ( TOPN ( _SampleSize, {variable} ), COALESCE ( {from}, \"(Blank)\" ), \", \" ) )";
-        }
-
         /// <summary>
         /// The metadata lists one-to-one relationships in both tables, once in each direction.
         /// </summary>
         public static bool HasMirror(ADOTabularRelationship relationship) =>
-            relationship.ToTable.Relationships.Any(r =>
+            relationship.ToTable != null && relationship.ToTable.Relationships.Any(r =>
                 r.ToTable == relationship.FromTable
                 && r.FromColumn == relationship.ToColumn
                 && r.ToColumn == relationship.FromColumn);
@@ -91,18 +86,17 @@ namespace DaxStudio.Core.Utils
         private static bool IsUserRelationship(ADOTabularRelationship relationship) =>
             !string.IsNullOrWhiteSpace(relationship.FromColumn)
             && !string.IsNullOrWhiteSpace(relationship.ToColumn)
+            && relationship.ToTable != null
             && !relationship.ToTable.Private
             && !relationship.ToTable.ShowAsVariationsOnly;
 
-        private static bool IsManyToMany(ADOTabularRelationship relationship) =>
-            relationship.FromColumnMultiplicity == Many && relationship.ToColumnMultiplicity == Many;
-
-        // Limited relationships never get the blank row that the ISBLANK filter depends on. These are the
-        // many-to-many ones and, in composite models, the ones between DirectQuery and another source.
+        // Null when the relationship is monitored. Limited relationships get the blank row
+        // that the ISBLANK filter depends on. These are the many-to-many ones and, in composite models,
+        // the ones between DirectQuery and another source.
         private static string SkipReason(ADOTabularRelationship relationship)
         {
             if (relationship.FromTable.HasDirectQueryPartitions || relationship.ToTable.HasDirectQueryPartitions) return "DirectQuery";
-            return IsManyToMany(relationship) ? "many-to-many" : null;
+            return relationship.FromColumnMultiplicity == Many && relationship.ToColumnMultiplicity == Many ? "many-to-many" : null;
         }
 
         private static string ColumnName(ADOTabularTable table, string column) =>

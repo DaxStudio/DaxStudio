@@ -169,6 +169,17 @@ namespace DaxStudio.Tests
         }
 
         [TestMethod]
+        public void RelationshipsWithUnknownTablesAreIgnored()
+        {
+            var fact = Table("Fact");
+            Relate(fact, "Key", null, "Id");
+
+            Assert.IsFalse(RiMonitorGenerator.CanMonitor(fact));
+            Assert.IsFalse(RiMonitorGenerator.HasMirror(fact.Relationships[0]));
+            Assert.IsNull(RiMonitorGenerator.Generate(new[] { fact }));
+        }
+
+        [TestMethod]
         public void NothingToMonitorReturnsNull()
         {
             var fact = Table("Fact");

@@ -1132,106 +1132,57 @@ namespace DaxStudio.Core.Connections
             return measureExpression;
         }
 
-        public string DefineRiMonitorTableQuery(string tableCaption, bool allTables)
+        public string DefineRiMonitorTableQuery(string tableName, bool allTables)
         {
             var model = _dmvConnection.Database.Models.BaseModel;
             if (!TryLoadStorageModes(model)) RiMonitorWarning("The storage mode of the tables could not be read. DirectQuery tables are not supported, so remove their relationships from the RI monitor.");
 
-            var tables = model.Tables.Where(t => allTables || t.Caption == tableCaption).ToList();
+            var tables = model.Tables.Where(t => allTables || t.Name == tableName).ToList();
 
             // Only one-to-one relationships need the direction. A VPAX file does not list them twice.
             if (!tables.SelectMany(t => t.Relationships).Any(RiMonitorGenerator.HasMirror)) return RiMonitorGenerator.Generate(tables);
 
-            var directions = GetRelationshipDirections();
-            if (directions == null)
+            HashSet<(string FromTable, string FromColumn, string ToTable, string ToColumn)> modelRelationships = null;
+            if (!TryReadModelDmvs(query => modelRelationships = ModelDmvReader.ReadRelationships(query)))
             {
                 RiMonitorWarning("The direction of the relationships could not be read, so the RI monitor has the one-to-one relationships in both directions.");
                 return RiMonitorGenerator.Generate(tables);
             }
 
-            return RiMonitorGenerator.Generate(tables, r => RiMonitorGenerator.HasMirror(r)
-                && !directions.Contains((r.FromTable.Name, r.FromColumn, r.ToTable.Name, r.ToColumn))
-                && directions.Contains((r.ToTable.Name, r.ToColumn, r.FromTable.Name, r.FromColumn)));
+            return RiMonitorGenerator.Generate(tables,
+                isReversed: r => modelRelationships.Contains((r.ToTable.Name, r.ToColumn, r.FromTable.Name, r.FromColumn)));
         }
 
         private void RiMonitorWarning(string message) =>
             _eventAggregator.PublishAsync(new OutputMessage(MessageType.Warning, message));
 
-        // These DMVs are read on a cloned connection, because the measures are loaded in the background on the main one
-        private bool CanReadModelDmvs => _dmvConnection.ServerType != ServerType.Offline && !IsPowerPivot && IsAdminConnection;
+        /// <summary>
+        /// Returns false when the storage modes are not available, for example without admin permissions.
+        /// </summary>
+        protected bool TryLoadStorageModes(ADOTabularModel model) =>
+            _dmvConnection.ServerType == ServerType.Offline // a VPAX file already has the storage modes
+            || TryReadModelDmvs(query => ModelDmvReader.LoadStorageModes(model.Tables, query));
 
         /// <summary>
-        /// Flags the tables with DirectQuery or Direct Lake partitions. Returns false when the DMVs
-        /// are not available, for example without admin permissions.
+        /// Uses a separate connection, because the measures are loaded in the background on the main one.
+        /// It has no RLS, since the TMSCHEMA DMVs are not available while testing a role.
         /// </summary>
-        protected bool TryLoadStorageModes(ADOTabularModel model)
+        private bool TryReadModelDmvs(Action<Func<string, DataTable>> read)
         {
-            // a VPAX file already has the storage modes
-            if (_dmvConnection.ServerType == ServerType.Offline) return true;
-            if (!CanReadModelDmvs) return false;
+            if (_dmvConnection.ServerType == ServerType.Offline || IsPowerPivot || !IsAdminConnection) return false;
 
             try
             {
-                using (var conn = _dmvConnection.Clone())
+                using (var conn = _dmvConnection.CloneWithoutRLS())
                 {
-                    // import partitions are the most common, so they are left out to keep the result small
-                    var partitions = conn.ExecuteDaxQueryDataTable($"select [TableID], [Mode] from $SYSTEM.TMSCHEMA_PARTITIONS where [Mode] <> {(int)TOM.Tabular.ModeType.Import}").AsEnumerable()
-                        .Select(r => (TableId: r["TableID"].ToString(), Mode: ToModeType(r["Mode"])))
-                        .ToList();
-                    if (partitions.Count == 0) return true;
-
-                    var defaultMode = ToModeType(conn.ExecuteDaxQueryDataTable("select [DefaultMode] from $SYSTEM.TMSCHEMA_MODEL").Rows[0]["DefaultMode"]);
-                    var tableNames = ReadTableNames(conn);
-                    var modes = partitions.ToLookup(p => tableNames[p.TableId], p => p.Mode == TOM.Tabular.ModeType.Default ? defaultMode : p.Mode);
-
-                    foreach (var table in model.Tables)
-                    {
-                        table.HasDirectQueryPartitions = modes[table.Name].Contains(TOM.Tabular.ModeType.DirectQuery);
-                        table.HasDirectLakePartitions = modes[table.Name].Contains(TOM.Tabular.ModeType.DirectLake);
-                    }
+                    read(conn.ExecuteDaxQueryDataTable);
                 }
                 return true;
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, Common.Constants.LogMessageTemplate, nameof(ConnectionManager), nameof(TryLoadStorageModes), "Unable to read the storage mode of the tables");
+                Log.Warning(ex, Common.Constants.LogMessageTemplate, nameof(ConnectionManager), nameof(TryReadModelDmvs), "Unable to read the model DMVs");
                 return false;
-            }
-        }
-
-        private static Dictionary<string, string> ReadTableNames(ADOTabularConnection conn) =>
-            conn.ExecuteDaxQueryDataTable("select [ID], [Name] from $SYSTEM.TMSCHEMA_TABLES").AsEnumerable()
-                .ToDictionary(r => r["ID"].ToString(), r => r["Name"].ToString().CleanTableName());
-
-        private static TOM.Tabular.ModeType ToModeType(object value) =>
-            (TOM.Tabular.ModeType)Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
-
-        /// <summary>
-        /// Reads the From and To columns of each relationship as defined in the model. Returns null
-        /// when the DMVs are not available, for example without admin permissions.
-        /// </summary>
-        private HashSet<(string FromTable, string FromColumn, string ToTable, string ToColumn)> GetRelationshipDirections()
-        {
-            if (!CanReadModelDmvs) return null;
-
-            try
-            {
-                using (var conn = _dmvConnection.Clone())
-                {
-                    var tables = ReadTableNames(conn);
-                    var columns = conn.ExecuteDaxQueryDataTable("select [ID], [ExplicitName], [InferredName] from $SYSTEM.TMSCHEMA_COLUMNS").AsEnumerable()
-                        .ToDictionary(r => r["ID"].ToString(), r => string.IsNullOrEmpty(r["ExplicitName"].ToString()) ? r["InferredName"].ToString() : r["ExplicitName"].ToString());
-                    var relationships = conn.ExecuteDaxQueryDataTable("select [FromTableID], [FromColumnID], [ToTableID], [ToColumnID] from $SYSTEM.TMSCHEMA_RELATIONSHIPS");
-
-                    return new HashSet<(string, string, string, string)>(relationships.AsEnumerable().Select(r => (
-                        tables[r["FromTableID"].ToString()], columns[r["FromColumnID"].ToString()],
-                        tables[r["ToTableID"].ToString()], columns[r["ToColumnID"].ToString()])));
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, Common.Constants.LogMessageTemplate, nameof(ConnectionManager), nameof(GetRelationshipDirections), "Unable to read the relationship directions, one-to-one relationships will be monitored in both directions");
-                return null;
             }
         }
 
