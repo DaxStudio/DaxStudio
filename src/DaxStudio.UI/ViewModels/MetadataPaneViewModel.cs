@@ -866,6 +866,33 @@ namespace DaxStudio.UI.ViewModels
             DefineFilterDumpMeasure(item, false);
         }
 
+        public Task DefineRiMonitorTableAllTables(TreeViewTable item) => DefineRiMonitorTable(item, true);
+
+        public Task DefineRiMonitorTableOneTable(TreeViewTable item) => DefineRiMonitorTable(item, false);
+
+        private async Task DefineRiMonitorTable(TreeViewTable item, bool allTables)
+        {
+            if (item == null) return;
+
+            try
+            {
+                // this opens a connection, so it does not run on the UI thread
+                var query = await Task.Run(() => _metadataProvider.DefineRiMonitorTableQuery(item.Name, allTables));
+                if (query == null)
+                {
+                    var scope = allTables ? "in this model" : $"starting from table '{item.Caption}'";
+                    await EventAggregator.PublishAsync(new OutputMessage(MessageType.Warning, $"There are no relationships to monitor {scope}. Many-to-many relationships and DirectQuery tables are not supported."));
+                    return;
+                }
+                await EventAggregator.PublishAsync(new SendTextToEditor(query));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, Common.Constants.LogMessageTemplate, nameof(MetadataPaneViewModel), nameof(DefineRiMonitorTable), ex.Message);
+                await EventAggregator.PublishAsync(new OutputMessage(MessageType.Error, $"Error defining RI monitor table: {ex.Message}"));
+            }
+        }
+
         public void DefineFilterDumpMeasure(TreeViewTable item, bool allTables)
         {
             if (item == null) return;

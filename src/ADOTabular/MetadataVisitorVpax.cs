@@ -56,7 +56,11 @@ namespace ADOTabular
             var model = tables.Model;
             foreach (var table in _daxModel.Tables)
             {
-                var t = new ADOTabularTable(_conn, model, table.TableName.Name, table.TableName.Name, table.TableName.Name, table.Description.Note, !table.IsHidden, table.IsPrivate, false);
+                var t = new ADOTabularTable(_conn, model, table.TableName.Name, table.TableName.Name, table.TableName.Name, table.Description.Note, !table.IsHidden, table.IsPrivate, false)
+                {
+                    HasDirectQueryPartitions = table.HasDirectQueryPartitions,
+                    HasDirectLakePartitions = table.HasDirectLakePartitions
+                };
                 tables.Add(t);
 
 

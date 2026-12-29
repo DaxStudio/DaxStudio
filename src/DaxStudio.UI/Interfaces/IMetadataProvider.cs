@@ -35,6 +35,7 @@ namespace DaxStudio.UI.Interfaces
 
         List<ADOTabularMeasure> GetAllMeasures(string filterTable = null);
         string DefineFilterDumpMeasureExpression(string tableName, bool allTables);
+        string DefineRiMonitorTableQuery(string tableName, bool allTables);
         string ExpandDependentMeasure(string measureName, bool ignoreNonUniqueMeasureNames);
         List<ADOTabularMeasure> FindDependentMeasures(string measureName);
         DependentObjects FindDependentObjects(string measureName);

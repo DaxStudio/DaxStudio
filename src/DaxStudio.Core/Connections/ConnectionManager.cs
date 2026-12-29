@@ -11,6 +11,7 @@ using DaxStudio.Common.Enums;
 using DaxStudio.Core.Events;
 using DaxStudio.Core.Extensions;
 using DaxStudio.Core.Model;
+using DaxStudio.Core.Utils;
 using DaxStudio.Interfaces;
 //using Microsoft.AspNet.SignalR.Client;
 using Polly;
@@ -1129,6 +1130,60 @@ namespace DaxStudio.Core.Connections
             }
 
             return measureExpression;
+        }
+
+        public string DefineRiMonitorTableQuery(string tableName, bool allTables)
+        {
+            var model = _dmvConnection.Database.Models.BaseModel;
+            if (!TryLoadStorageModes(model)) RiMonitorWarning("The storage mode of the tables could not be read. DirectQuery tables are not supported, so remove their relationships from the RI monitor.");
+
+            var tables = model.Tables.Where(t => allTables || t.Name == tableName).ToList();
+
+            // Only one-to-one relationships need the direction. A VPAX file does not list them twice.
+            if (!tables.SelectMany(t => t.Relationships).Any(RiMonitorGenerator.HasMirror)) return RiMonitorGenerator.Generate(tables);
+
+            HashSet<(string FromTable, string FromColumn, string ToTable, string ToColumn)> modelRelationships = null;
+            if (!TryReadModelDmvs(query => modelRelationships = ModelDmvReader.ReadRelationships(query)))
+            {
+                RiMonitorWarning("The direction of the relationships could not be read, so the RI monitor has the one-to-one relationships in both directions.");
+                return RiMonitorGenerator.Generate(tables);
+            }
+
+            return RiMonitorGenerator.Generate(tables,
+                isReversed: r => modelRelationships.Contains((r.ToTable.Name, r.ToColumn, r.FromTable.Name, r.FromColumn)));
+        }
+
+        private void RiMonitorWarning(string message) =>
+            _eventAggregator.PublishAsync(new OutputMessage(MessageType.Warning, message));
+
+        /// <summary>
+        /// Returns false when the storage modes are not available, for example without admin permissions.
+        /// </summary>
+        protected bool TryLoadStorageModes(ADOTabularModel model) =>
+            _dmvConnection.ServerType == ServerType.Offline // a VPAX file already has the storage modes
+            || TryReadModelDmvs(query => ModelDmvReader.LoadStorageModes(model.Tables, query));
+
+        /// <summary>
+        /// Uses a separate connection, because the measures are loaded in the background on the main one.
+        /// It has no RLS, since the TMSCHEMA DMVs are not available while testing a role.
+        /// </summary>
+        private bool TryReadModelDmvs(Action<Func<string, DataTable>> read)
+        {
+            if (_dmvConnection.ServerType == ServerType.Offline || IsPowerPivot || !IsAdminConnection) return false;
+
+            try
+            {
+                using (var conn = _dmvConnection.CloneWithoutRLS())
+                {
+                    read(conn.ExecuteDaxQueryDataTable);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, Common.Constants.LogMessageTemplate, nameof(ConnectionManager), nameof(TryReadModelDmvs), "Unable to read the model DMVs");
+                return false;
+            }
         }
 
         public string ExpandDependentMeasure(string measureName, bool ignoreNonUniqueMeasureNames)
