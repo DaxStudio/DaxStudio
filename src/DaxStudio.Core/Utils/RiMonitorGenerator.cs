@@ -90,9 +90,10 @@ namespace DaxStudio.Core.Utils
             && !relationship.ToTable.Private
             && !relationship.ToTable.ShowAsVariationsOnly;
 
-        // Null when the relationship is monitored. Limited relationships get the blank row
+        // Null when the relationship is monitored. Limited relationships never get the blank row
         // that the ISBLANK filter depends on. These are the many-to-many ones and, in composite models,
-        // the ones between DirectQuery and another source.
+        // the ones between DirectQuery and another source. The other DirectQuery ones are skipped too,
+        // because a calculated table over them would query the source on each refresh.
         private static string SkipReason(ADOTabularRelationship relationship)
         {
             if (relationship.FromTable.HasDirectQueryPartitions || relationship.ToTable.HasDirectQueryPartitions) return "DirectQuery";
