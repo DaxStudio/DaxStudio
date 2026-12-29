@@ -38,7 +38,7 @@ namespace DaxStudio.Core.Utils
                 variables.Add($"VAR {keys} = CALCULATETABLE ( DISTINCT ( {from} ), ISBLANK ( {to} ), USERELATIONSHIP ( {from}, {to} ) )");
                 // COUNTX reuses the keys read for the sample, while COUNTROWS would add a second storage engine query
                 rows.Add($"            ( {StringLiteral(from)}, {StringLiteral(to)}, COUNTX ( {keys}, 1 ) + 0, "
-                    + $"CONCATENATEX ( TOPN ( _SampleSize, {keys} ), COALESCE ( {from}, \"(Blank)\" ), \", \" ) )");
+                    + $"CONCATENATEX ( TOPN ( _SampleSize, {keys} ), COALESCE ( {from}, _BlankText ), _Delimiter ) )");
             }
 
             var lines = new List<string>
@@ -56,6 +56,8 @@ namespace DaxStudio.Core.Utils
 
             lines.Add("EVALUATE");
             lines.Add("VAR _SampleSize = 10");
+            lines.Add("VAR _Delimiter = \", \"");
+            lines.Add("VAR _BlankText = \"(Blank)\"");
             lines.AddRange(variables);
             lines.Add("RETURN");
             lines.Add("    SELECTCOLUMNS (");
