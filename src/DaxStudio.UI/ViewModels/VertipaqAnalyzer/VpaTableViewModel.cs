@@ -138,7 +138,7 @@ namespace DaxStudio.UI.ViewModels
         public long ColumnsMaxCardinality { get; }
 
         // One EVALUATE per relationship, since the key columns can have different data types
-        public string RiViolationQuery => string.Join("\n\n", RelationshipsFrom
+        public string RiViolationQuery => string.Join(Environment.NewLine + Environment.NewLine, RelationshipsFrom
             .Where(r => r.MissingKeys > 0)
             .Select(r => r.RiViolationQuery));
 

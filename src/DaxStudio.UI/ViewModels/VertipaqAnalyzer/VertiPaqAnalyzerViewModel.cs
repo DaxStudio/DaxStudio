@@ -541,9 +541,7 @@ namespace DaxStudio.UI.ViewModels
         {
             var table = args as VpaTableViewModel;
             if (table == null) return;
-            var query = table.RiViolationQuery;
-            if (string.IsNullOrEmpty(query)) return;
-            _eventAggregator.PublishAsync(new SendTextToEditor(query));
+            _eventAggregator.PublishAsync(new SendTextToEditor(table.RiViolationQuery));
         }
     }
 }
